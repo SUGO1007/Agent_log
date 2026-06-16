@@ -1,0 +1,81 @@
+# Infrastructure Inventory - Server Fleet
+
+## prod-web-07.us-east.internal
+- **Hostname**: prod-web-07.us-east.internal
+- **Location**: us-east datacenter
+- **Environment**: production
+- **CPU Usage**: 98.5% (CRITICAL - above 95% threshold)
+- **Memory Usage**: 45.2%
+- **Disk Usage**: 62.0%
+- **Network RX**: 120.5 Mbps
+- **Network TX**: 85.3 Mbps
+- **Load Average (1m)**: 12.4 (CRITICAL - above 12 threshold)
+- **Uptime**: 720 hours (30 days)
+- **Services Running**: billing-api, data-transform ETL
+- **Service Tier**: Critical (billing-api)
+- **Owner Team**: payments-team
+- **Status**: HIGH CPU ALERT - Process consuming 97.2% CPU (PID 8421: /opt/etl/data-transform)
+
+## prod-web-03.us-east.internal
+- **Hostname**: prod-web-03.us-east.internal
+- **Location**: us-east datacenter
+- **Environment**: production
+- **CPU Usage**: 35.2% (normal)
+- **Memory Usage**: 52.1%
+- **Disk Usage**: 55.0%
+- **Network RX**: 95.0 Mbps
+- **Network TX**: 62.1 Mbps
+- **Load Average (1m)**: 2.1 (normal)
+- **Uptime**: 1440 hours (60 days)
+- **Services Running**: user-service, notification-worker
+- **Service Tier**: Standard
+- **Owner Team**: platform-team, comms-team
+- **Status**: Healthy
+
+## prod-db-01.us-east.internal
+- **Hostname**: prod-db-01.us-east.internal
+- **Location**: us-east datacenter
+- **Environment**: production
+- **CPU Usage**: 72.0%
+- **Memory Usage**: 88.5% (WARNING - approaching 95% threshold)
+- **Disk Usage**: 78.0%
+- **Network RX**: 200.0 Mbps
+- **Network TX**: 180.0 Mbps
+- **Load Average (1m)**: 4.5
+- **Uptime**: 2160 hours (90 days)
+- **Services Running**: postgres database
+- **Service Tier**: Critical
+- **Owner Team**: database-team
+- **Status**: Memory pressure - monitor closely
+
+## prod-cache-02.us-east.internal
+- **Hostname**: prod-cache-02.us-east.internal
+- **Location**: us-east datacenter
+- **Environment**: production
+- **CPU Usage**: 15.0%
+- **Memory Usage**: 92.0% (WARNING - approaching 95% threshold)
+- **Disk Usage**: 20.0%
+- **Network RX**: 500.0 Mbps
+- **Network TX**: 480.0 Mbps
+- **Load Average (1m)**: 1.2
+- **Uptime**: 4320 hours (180 days)
+- **Services Running**: redis-cache
+- **Service Tier**: Critical
+- **Owner Team**: infra-team
+- **Status**: High memory usage (expected for cache)
+
+## prod-batch-01.us-east.internal
+- **Hostname**: prod-batch-01.us-east.internal
+- **Location**: us-east datacenter
+- **Environment**: production
+- **CPU Usage**: 95.0% (CRITICAL - at threshold)
+- **Memory Usage**: 60.0%
+- **Disk Usage**: 45.0%
+- **Network RX**: 10.0 Mbps
+- **Network TX**: 5.0 Mbps
+- **Load Average (1m)**: 8.0 (WARNING)
+- **Uptime**: 168 hours (7 days)
+- **Services Running**: data-transform ETL jobs
+- **Service Tier**: Batch
+- **Owner Team**: data-engineering
+- **Status**: ETL process deadlock - Process 5510 stuck at 95% CPU for 45+ minutes

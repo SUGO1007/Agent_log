@@ -1,0 +1,188 @@
+# MCP Tool Knowledge Base - API Documentation for RAG
+
+## Tool: query_metrics
+**Server**: telemetry-mcp
+**Category**: Monitoring / Observability
+**Description**: Query system metrics (CPU, memory, disk, load) for a specific host over a time range.
+**When to Use**: When you need to check current or historical resource utilization on a server. Use this to confirm CPU/memory/disk issues, compare current vs baseline, or identify trend patterns.
+**Parameters**:
+- host (required): Target hostname (e.g., prod-web-07, prod-batch-01)
+- metric (optional): Metric name - one of: cpu_percent, memory_percent, disk_percent, load_avg_1m, network_io_mbps
+- time_range (optional): Time range to query (1h, 6h, 24h)
+**Returns**: Current value, 1-hour average, 1-hour max for the requested metric
+**Example Use Cases**:
+- Confirm high CPU alert: query_metrics(host="prod-web-07", metric="cpu_percent")
+- Check memory trend: query_metrics(host="prod-db-01", metric="memory_percent", time_range="6h")
+- Verify load average: query_metrics(host="prod-batch-01", metric="load_avg_1m")
+
+---
+
+## Tool: get_application_logs
+**Server**: telemetry-mcp
+**Category**: Logging / Diagnostics
+**Description**: Get application log entries from a host filtered by log level.
+**When to Use**: When investigating errors, checking for error patterns, identifying root cause from application messages. Essential for understanding what the application is reporting.
+**Parameters**:
+- host (required): Target hostname
+- level (optional): Log level filter - ERROR, WARN, INFO, ALL (default: ERROR)
+- last_n (optional): Number of recent entries to return (default: 10)
+**Returns**: List of log entries with timestamp, level, service, and message
+**Example Use Cases**:
+- Find error logs: get_application_logs(host="prod-web-07", level="ERROR")
+- Check warnings: get_application_logs(host="prod-batch-01", level="WARN", last_n=20)
+- All recent logs: get_application_logs(host="prod-web-07", level="ALL", last_n=50)
+
+---
+
+## Tool: get_process_list
+**Server**: ssh-exec-mcp
+**Category**: Process Management
+**Description**: Get list of running processes on a host with CPU and memory usage.
+**When to Use**: When you need to identify which process is consuming resources, find runaway processes, check if a specific service is running. Critical for CPU/memory investigations.
+**Parameters**:
+- host (required): Target hostname
+**Returns**: List of processes with PID, name, CPU %, memory MB, user, and runtime. Also returns top 3 CPU consumers.
+**Example Use Cases**:
+- Find CPU hog: get_process_list(host="prod-web-07") then check top_cpu field
+- Verify service running: get_process_list(host="prod-batch-01")
+- Identify stuck processes: Look for processes with high runtime + high CPU
+
+---
+
+## Tool: kill_process
+**Server**: ssh-exec-mcp
+**Category**: Remediation / Process Management
+**Description**: Kill a process by PID on a specific host using specified signal.
+**When to Use**: When a runaway process needs to be terminated. Use SIGTERM first (graceful), SIGKILL if process doesn't respond. Only use after confirming the process is the issue.
+**Parameters**:
+- host (required): Target hostname
+- pid (required): Process ID to kill
+- signal (optional): Signal to send - SIGTERM (graceful) or SIGKILL (force). Default: SIGTERM
+**Returns**: Success status, process name, CPU/memory freed
+**Safety Notes**: Always verify PID is correct before killing. Check service tier - CRITICAL services require approval. Always have rollback plan.
+**Example Use Cases**:
+- Kill stuck ETL: kill_process(host="prod-batch-01", pid=5510, signal="SIGTERM")
+- Force kill: kill_process(host="prod-web-07", pid=8421, signal="SIGKILL")
+
+---
+
+## Tool: execute_command
+**Server**: ssh-exec-mcp
+**Category**: Diagnostics / Remote Execution
+**Description**: Execute a shell command on a remote host and return output.
+**When to Use**: When you need to run diagnostic commands that aren't covered by other tools. Use for checking uptime, disk space, network connections, or running custom scripts.
+**Parameters**:
+- host (required): Target hostname
+- command (required): Shell command to execute
+**Returns**: stdout, stderr, exit code, execution time
+**Safety Notes**: Never execute destructive commands without approval. Prefer specific tools over raw commands.
+**Example Use Cases**:
+- Check uptime: execute_command(host="prod-web-07", command="uptime")
+- Check memory: execute_command(host="prod-web-07", command="free -m")
+- Check disk: execute_command(host="prod-web-07", command="df -h")
+- Check connections: execute_command(host="prod-web-07", command="netstat -tlnp")
+
+---
+
+## Tool: get_server_metadata
+**Server**: cmdb-mcp
+**Category**: CMDB / Asset Management
+**Description**: Get server metadata from CMDB including datacenter, OS, team, and hardware specs.
+**When to Use**: When you need context about a server - which team owns it, what datacenter it's in, hardware specifications. Useful for enrichment and understanding blast radius.
+**Parameters**:
+- hostname (required): Server hostname
+**Returns**: Full server metadata (datacenter, rack, OS, kernel, CPU cores, memory, uptime, environment, team)
+**Example Use Cases**:
+- Enrich alert context: get_server_metadata(hostname="prod-web-07")
+- Check ownership: get_server_metadata(hostname="prod-batch-01")
+
+---
+
+## Tool: get_service_info
+**Server**: cmdb-mcp
+**Category**: Service Catalog / CMDB
+**Description**: Get service information from catalog including tier, owner, and dependencies.
+**When to Use**: When you need to understand a service's criticality, who owns it, what it depends on, and whether auto-remediation is allowed. Critical for compliance checks.
+**Parameters**:
+- service_name (required): Service name (e.g., billing-api, data-transform, user-service)
+**Returns**: Service details (tier, owner, instances, port, dependencies, last deploy, auto_remediate flag)
+**Example Use Cases**:
+- Check tier policy: get_service_info(service_name="billing-api") -> tier=critical, auto_remediate=False
+- Get dependencies: get_service_info(service_name="data-transform") -> dependencies=["postgres-analytics", "s3-data-lake"]
+
+---
+
+## Tool: get_recent_changes
+**Server**: cmdb-mcp
+**Category**: Change Management
+**Description**: Get recent deployments and configuration changes for a service or host.
+**When to Use**: When investigating if a recent change caused the issue. Correlation between deploy/config change and incident is a strong signal.
+**Parameters**:
+- host (optional): Filter by hostname
+- service (optional): Filter by service name
+- time_range (optional): Time range to search (default: 24h)
+**Returns**: List of changes with timestamp, type (deployment/config_change), service, version, author, description
+**Example Use Cases**:
+- Check recent deploys: get_recent_changes(service="data-transform")
+- Host-level changes: get_recent_changes(host="prod-web-07")
+- Recent correlation: If deploy happened just before incident -> possible root cause
+
+---
+
+## Tool: get_dependencies
+**Server**: cmdb-mcp
+**Category**: Service Topology
+**Description**: Get service dependency graph (upstream services this service depends on).
+**When to Use**: When you need to understand blast radius, check if downstream services are affected, or identify cascading failures.
+**Parameters**:
+- service_name (required): Service name
+**Returns**: List of dependencies, dependency count, service tier
+**Example Use Cases**:
+- Check blast radius: get_dependencies(service_name="billing-api")
+- Identify cascade: If a dependency is down, downstream services will be affected
+
+---
+
+## Tool: check_service_health
+**Server**: cmdb-mcp
+**Category**: Health Checking
+**Description**: Check health status of a service including instance count and response time.
+**When to Use**: When you need to verify if a service is actually healthy or unhealthy. Use after remediation to confirm fix worked. Use during investigation to check dependent services.
+**Parameters**:
+- service_name (required): Service name to check
+**Returns**: Healthy status, instances total/healthy, last check time, response time in ms
+**Example Use Cases**:
+- Verify fix: check_service_health(service_name="data-transform") after killing process
+- Check dependencies: check_service_health(service_name="postgres-analytics")
+
+---
+
+## Tool: create_incident
+**Server**: alerting-mcp
+**Category**: Incident Management
+**Description**: Create a new incident ticket for tracking.
+**When to Use**: When escalating an issue that requires human intervention, or when automated resolution fails and a ticket is needed for tracking.
+**Parameters**:
+- title (required): Incident title
+- severity (required): Severity level (critical, high, medium, low)
+- service (required): Affected service
+- description (optional): Detailed description
+**Returns**: Incident ID, status, assigned_to
+**Example Use Cases**:
+- Escalation: create_incident(title="CPU spike on billing-api", severity="critical", service="billing-api")
+
+---
+
+## Tool: send_notification
+**Server**: alerting-mcp
+**Category**: Communication / Alerting
+**Description**: Send notification to on-call team via Slack, Teams, or PagerDuty.
+**When to Use**: When you need to notify humans about an incident, escalation, or resolution status. Always notify on escalations and critical incidents.
+**Parameters**:
+- channel (required): Notification channel (slack, teams, pagerduty)
+- message (required): Notification message
+- severity (optional): Message severity (info, warning, critical)
+**Returns**: Delivery confirmation with timestamp
+**Example Use Cases**:
+- Escalate: send_notification(channel="pagerduty", message="Critical CPU spike needs human review", severity="critical")
+- Update: send_notification(channel="slack", message="Incident resolved - process killed", severity="info")

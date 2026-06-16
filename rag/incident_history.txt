@@ -1,0 +1,176 @@
+# Incident History - Historical Incidents for Pattern Matching
+
+## INC-2024-0891: ETL Batch Job Deadlock
+**Date**: 2024-11-15
+**Service**: data-transform
+**Alert**: HighCPU (98% for 30+ minutes)
+**Server**: prod-batch-01
+**Symptoms**:
+- CPU usage at 98% for extended period
+- Process stuck in infinite loop
+- Kafka partition 7 reprocessing same offset repeatedly
+- No progress in batch job for 45 minutes
+
+**Root Cause**: ETL batch job deadlock in data transformation logic. Bug in partition processing caused infinite retry loop on malformed records.
+
+**Resolution**: Killed stuck process (PID 5510) - `kill -9 5510`. CPU dropped from 98% to 12% immediately. Restarted batch job with fixed code.
+
+**Time to Resolve**: 5 minutes
+**Impact**: No customer impact (batch processing only)
+**Action Taken**: kill_process
+**Effectiveness**: 100% - resolved immediately
+**Recurrence**: Seen 3 times in last 30 days
+**Prevention**: Added input validation, max retry limit, and deadlock detection
+
+**Similar To**: HighCPU + ETL service + stuck process + partition reprocessing
+
+---
+
+## INC-2024-0745: Data Transform Service Hang
+**Date**: 2024-10-22
+**Service**: data-transform
+**Alert**: HighCPU (95% for 20 minutes)
+**Server**: prod-batch-01
+**Symptoms**:
+- High CPU usage sustained
+- ETL job not completing
+- Memory usage slowly climbing
+- Process not responding to graceful shutdown
+
+**Root Cause**: Memory leak in data transformation service causing process to hang and consume excessive CPU.
+
+**Resolution**: Restarted service - `systemctl restart data-transform`. Service recovered and resumed processing.
+
+**Time to Resolve**: 3 minutes
+**Impact**: Delayed batch processing by 15 minutes
+**Action Taken**: restart_service
+**Effectiveness**: 100% - resolved immediately
+**Recurrence**: First occurrence
+**Prevention**: Applied memory leak fix, added memory monitoring
+
+**Similar To**: HighCPU + ETL service + memory leak + gradual degradation
+
+---
+
+## INC-2024-0623: User Service Connection Pool Exhaustion
+**Date**: 2024-09-18
+**Service**: user-service
+**Alert**: Connection pool exhausted (50/50 connections)
+**Server**: prod-web-03
+**Symptoms**:
+- Connection pool at max capacity
+- New requests timing out
+- Error logs: "max connections (50) reached"
+- Response times > 5 seconds
+
+**Root Cause**: Traffic spike from marketing campaign + slow database queries caused connection pool exhaustion.
+
+**Resolution**: Restarted user-service to clear stuck connections. Temporarily increased pool size to 100.
+
+**Time to Resolve**: 8 minutes
+**Impact**: 2% of requests failed during 5-minute window
+**Action Taken**: restart_service + configuration change
+**Effectiveness**: 95% - needed config tuning
+**Recurrence**: Second occurrence this quarter
+**Prevention**: Increased default pool size, added connection timeout, query optimization
+
+**Similar To**: Connection pool + timeout + user-service + traffic spike
+
+---
+
+## INC-2024-0512: Notification Worker OOM Kill
+**Date**: 2024-08-30
+**Service**: notification-worker
+**Alert**: OOMKilled (RSS exceeded 128Mi limit)
+**Server**: prod-web-03
+**Symptoms**:
+- Process terminated by kernel OOM killer
+- Memory usage spiked to 128Mi limit
+- Large batch of notifications queued
+- Pod restarting repeatedly (CrashLoopBackOff)
+
+**Root Cause**: Memory allocation not sufficient for large notification batches. Worker attempted to load entire batch into memory.
+
+**Resolution**: Increased memory limit to 256Mi and added batch size limits. Restarted pod.
+
+**Time to Resolve**: 12 minutes
+**Impact**: Delayed notifications by 15 minutes
+**Action Taken**: scale_up (memory) + configuration change
+**Effectiveness**: 100% - no recurrence
+**Recurrence**: First occurrence
+**Prevention**: Added memory limits, batch size limits, streaming processing
+
+**Similar To**: OOMKilled + worker + batch processing + memory limit
+
+---
+
+## INC-2024-0401: Redis Cache Memory Pressure
+**Date**: 2024-07-25
+**Service**: redis-cache
+**Alert**: HighMemory (94% usage)
+**Server**: prod-cache-02
+**Symptoms**:
+- Memory usage at 94%
+- Eviction rate increasing
+- Cache miss rate elevated
+- Some services experiencing slowdowns
+
+**Root Cause**: TTL not set on many cached objects, causing memory to fill up over time.
+
+**Resolution**: Cleared old keys with no TTL. Adjusted eviction policy. Memory dropped to 68%.
+
+**Time to Resolve**: 15 minutes
+**Impact**: 5% slower response times for 10 minutes
+**Action Taken**: clear_cache (selective) + configuration change
+**Effectiveness**: 100% - memory stabilized
+**Recurrence**: Monthly occurrence
+**Prevention**: Default TTL policy, monitoring for keys without TTL
+
+**Similar To**: HighMemory + cache + eviction + TTL missing
+
+---
+
+## INC-2024-0298: Billing API Database Latency
+**Date**: 2024-06-14
+**Service**: billing-api
+**Alert**: Response latency > 2s for /api/v1/invoices
+**Server**: prod-web-07
+**Symptoms**:
+- API response times > 2 seconds
+- Database query latency elevated
+- CPU usage normal
+- No errors in logs
+
+**Root Cause**: Missing database index on invoices table. Full table scan on every query.
+
+**Resolution**: Added database index. Latency dropped from 2.5s to 150ms.
+
+**Time to Resolve**: 45 minutes (including index creation)
+**Impact**: Degraded user experience for invoice viewing
+**Action Taken**: database optimization (index)
+**Effectiveness**: 100% - latency resolved
+**Recurrence**: First occurrence
+**Prevention**: Database query performance monitoring, index recommendations
+
+**Similar To**: Slow API + database latency + missing index + billing
+
+---
+
+## Pattern Summary
+
+**Most Common Issues**:
+1. ETL deadlocks (3 occurrences/month)
+2. Connection pool exhaustion (2 occurrences/quarter)
+3. OOM kills on workers (1 occurrence/month)
+4. Cache memory pressure (1 occurrence/month)
+
+**Most Effective Actions**:
+1. kill_process: 100% effective for stuck processes
+2. restart_service: 95% effective for most issues
+3. scale_up: 100% effective for resource constraints
+4. configuration_change: Required for long-term fixes
+
+**Resolution Time Distribution**:
+- < 5 min: 40% of incidents (kill_process, restart_service)
+- 5-15 min: 40% of incidents (configuration + restart)
+- 15-60 min: 20% of incidents (complex investigations)

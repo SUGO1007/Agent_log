@@ -1,0 +1,223 @@
+# System Topology and Dependencies
+
+## Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     PRODUCTION ENVIRONMENT                  │
+│                      us-east Datacenter                     │
+└─────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────┐
+│                     CRITICAL TIER SERVICES                   │
+├──────────────────────────────────────────────────────────────┤
+│                                                              │
+│  ┌──────────────┐          ┌───────────────┐               │
+│  │ billing-api  │─────────▶│ postgres-     │               │
+│  │ (prod-web-07)│          │ billing       │               │
+│  │ Port: 8080   │          │ (external)    │               │
+│  └───────┬──────┘          └───────────────┘               │
+│          │                                                  │
+│          │  ┌────────────────┐                             │
+│          ├─▶│  redis-cache   │◀───────────┐               │
+│          │  │ (prod-cache-02)│            │               │
+│          │  │  Port: 6379    │            │               │
+│          │  └────────────────┘            │               │
+│          │                                 │               │
+│          └─▶ stripe-gateway (external)    │               │
+│                                            │               │
+└────────────────────────────────────────────┼───────────────┘
+                                             │
+┌────────────────────────────────────────────┼───────────────┐
+│                  STANDARD TIER SERVICES     │               │
+├────────────────────────────────────────────┼───────────────┤
+│                                            │               │
+│  ┌──────────────┐          ┌──────────────┴──┐            │
+│  │ user-service │─────────▶│ postgres-users  │            │
+│  │(prod-web-03) │          │   (external)    │            │
+│  │ Port: 8081   │          └─────────────────┘            │
+│  └───────┬──────┘                                         │
+│          │                                                 │
+│          └─▶ redis-sessions (shared with redis-cache)    │
+│                                                            │
+│  ┌──────────────────┐      ┌───────────┐                 │
+│  │notification-     │─────▶│ rabbitmq  │                 │
+│  │worker            │      │ (external)│                 │
+│  │(prod-web-03)     │      └───────────┘                 │
+│  │Port: 8082        │                                     │
+│  └────────┬─────────┘                                     │
+│           │                                                │
+│           └─▶ sendgrid-api (external)                    │
+│                                                            │
+└────────────────────────────────────────────────────────────┘
+
+┌────────────────────────────────────────────────────────────┐
+│                   BATCH TIER SERVICES                      │
+├────────────────────────────────────────────────────────────┤
+│                                                            │
+│  ┌──────────────────┐      ┌──────────────┐              │
+│  │ data-transform   │─────▶│ kafka-cluster│              │
+│  │ (prod-batch-01)  │      │  (external)  │              │
+│  │ Port: 9090       │      └──────────────┘              │
+│  └────────┬─────────┘                                     │
+│           │                                                │
+│           └─▶ s3-datalake (external storage)             │
+│                                                            │
+└────────────────────────────────────────────────────────────┘
+```
+
+## Service Dependencies
+
+### billing-api (CRITICAL)
+**Depends On**:
+- postgres-billing (database) - CRITICAL
+- redis-cache (session storage) - CRITICAL
+- stripe-gateway (payment processor) - EXTERNAL
+
+**Depended On By**:
+- Mobile apps (iOS, Android)
+- Web application
+- Partner integrations
+
+**Failure Impact**: HIGH - Payment processing stops, revenue impact
+**Failover**: Active-active across 3 availability zones
+**Data Consistency**: Strong consistency required
+**SLA**: 99.99% availability
+
+### user-service (STANDARD)
+**Depends On**:
+- postgres-users (database) - CRITICAL
+- redis-sessions (session storage) - CRITICAL
+
+**Depended On By**:
+- billing-api (for user lookups)
+- notification-worker (for user preferences)
+- All frontend applications
+
+**Failure Impact**: MEDIUM - Authentication fails, users can't log in
+**Failover**: Load balanced across 2 instances
+**Data Consistency**: Eventual consistency acceptable
+**SLA**: 99.9% availability
+
+### redis-cache (CRITICAL)
+**Depends On**: None (leaf service)
+
+**Depended On By**:
+- billing-api (session storage)
+- user-service (session storage)
+- All services for caching
+
+**Failure Impact**: HIGH - All services degraded without cache
+**Failover**: Redis sentinel with automatic failover
+**Data Persistence**: Snapshot every 5 minutes
+**SLA**: 99.99% availability
+
+### notification-worker (STANDARD)
+**Depends On**:
+- rabbitmq (message queue) - CRITICAL
+- sendgrid-api (email service) - EXTERNAL
+
+**Depended On By**:
+- All services that generate notifications
+
+**Failure Impact**: LOW - Notifications delayed but queued
+**Failover**: Multiple workers with shared queue
+**Data Consistency**: At-least-once delivery
+**SLA**: 99.5% availability
+
+### data-transform (BATCH)
+**Depends On**:
+- kafka-cluster (message queue) - CRITICAL
+- s3-datalake (storage) - EXTERNAL
+
+**Depended On By**:
+- Analytics dashboard
+- Data warehouse ETL
+- Business intelligence reports
+
+**Failure Impact**: LOW - Reports delayed but no customer impact
+**Failover**: Single instance, restart on failure
+**Data Consistency**: Exactly-once processing
+**SLA**: 95% availability
+
+## Network Topology
+
+### Datacenter: us-east
+- **Region**: US East Coast
+- **Availability Zones**: 3 (us-east-1a, us-east-1b, us-east-1c)
+- **Network Segments**:
+  - Production subnet: 10.0.1.0/24
+  - Database subnet: 10.0.2.0/24 (private)
+  - External subnet: 10.0.3.0/24 (internet-facing)
+
+### Server Placement
+- **prod-web-07**: us-east-1a (AZ-1)
+- **prod-web-03**: us-east-1b (AZ-2)
+- **prod-db-01**: us-east-1c (AZ-3, private subnet)
+- **prod-cache-02**: us-east-1a (AZ-1, high-speed network)
+- **prod-batch-01**: us-east-1b (AZ-2, compute-optimized)
+
+## Blast Radius Analysis
+
+### If redis-cache (prod-cache-02) fails:
+**Immediate Impact**:
+- billing-api: Degraded (operates without cache)
+- user-service: Degraded (operates without cache)
+- All services: Slower response times
+
+**Mitigation**:
+- Services failover to database lookups (slower but functional)
+- Automatic cache warmup on recovery
+- Maximum degradation period: 5 minutes
+
+### If billing-api (prod-web-07) fails:
+**Immediate Impact**:
+- Payment processing: STOPPED
+- Invoice generation: STOPPED
+- Revenue impact: ~$10K/minute
+
+**Mitigation**:
+- Failover to prod-web-03 instance (automatic, 30 seconds)
+- Load balancer redirects traffic
+- No data loss (database persists all state)
+
+### If data-transform (prod-batch-01) fails:
+**Immediate Impact**:
+- ETL processing: DELAYED
+- Analytics reports: DELAYED
+- Customer impact: NONE (internal only)
+
+**Mitigation**:
+- Batch jobs retry on next schedule
+- Kafka retains messages for 7 days
+- Can restart and resume from last checkpoint
+
+## Communication Patterns
+
+### Synchronous (Request-Response)
+- User requests → billing-api → postgres-billing
+- billing-api → redis-cache (fast path)
+- Mobile apps → user-service → postgres-users
+
+### Asynchronous (Message-Driven)
+- Events → kafka-cluster → data-transform → s3-datalake
+- user-service → rabbitmq → notification-worker → sendgrid
+
+### Polling
+- data-transform polls kafka every 100ms
+- notification-worker polls rabbitmq every 1s
+
+## Monitoring Integration
+
+All services report to:
+- **Metrics**: Prometheus (30s scrape interval)
+- **Logs**: ELK Stack (Elasticsearch, Logstash, Kibana)
+- **Traces**: Jaeger (distributed tracing)
+- **Alerts**: PagerDuty (for on-call escalation)
+
+Health check endpoints:
+- billing-api: `GET /health` (200 OK = healthy)
+- user-service: `GET /health` (200 OK = healthy)
+- notification-worker: `GET /metrics/health` (200 OK = healthy)
+- data-transform: Process liveness check (exit code 0 = healthy)
+- redis-cache: `redis-cli PING` (PONG = healthy)

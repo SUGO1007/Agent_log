@@ -1,0 +1,221 @@
+# Operational Runbooks
+
+## RB-001: Billing API Incident Response
+**Service**: billing-api
+**Service Tier**: CRITICAL
+**Owner**: payments-team
+
+### Trigger Conditions
+- Response latency > 2 seconds
+- Error rate > 1%
+- CPU usage > 90% for 5+ minutes
+- Database connection failures
+
+### Pre-Flight Checks
+- Verify service is actually down (not just monitoring issue)
+- Check dependent services (postgres-billing, redis-cache, stripe-gateway)
+- Review recent deployments (rollback candidate?)
+- Check for ongoing traffic spikes
+
+### Diagnostic Steps
+1. Check application logs: `kubectl logs -n production billing-api-xxxx --tail=100`
+2. Check CPU/memory: `top -p $(pgrep -f billing-api)`
+3. Check database connections: `psql -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='billing-api'"`
+4. Check redis connectivity: `redis-cli -h prod-cache-02 ping`
+
+### Remediation Actions
+
+**NEVER auto-remediate** - Always page on-call engineer
+
+**Option 1: Database Issue**
+- If database latency > 500ms: Contact DBA team
+- If connections exhausted: Restart service (requires approval)
+- If queries slow: Identify slow queries, consider index
+
+**Option 2: High Load**
+- If legitimate traffic spike: Scale horizontally (add pods)
+- If DDoS suspected: Enable rate limiting
+- If memory leak: Restart service (requires approval)
+
+**Option 3: External Dependency Failure**
+- If stripe-gateway down: Enable fallback payment processor
+- If redis down: Operate in degraded mode (no caching)
+
+### Rollback Procedure
+1. Tag current version
+2. Deploy previous stable version
+3. Verify health checks pass
+4. Monitor for 15 minutes
+5. If issues persist, investigate further
+
+### Post-Incident Actions
+- Write post-mortem within 24 hours
+- Update runbook with new findings
+- Schedule blameless retrospective
+- Implement prevention measures
+
+---
+
+## RB-002: User Service Connection Pool Issues
+**Service**: user-service
+**Service Tier**: STANDARD
+**Owner**: platform-team
+
+### Trigger Conditions
+- "Connection pool exhausted" errors
+- Response time > 5 seconds
+- Error rate > 5%
+- Max connections reached
+
+### Quick Fix (Auto-Remediation Allowed)
+```bash
+# Restart service to clear stuck connections
+kubectl rollout restart deployment/user-service -n production
+
+# Verify recovery
+kubectl get pods -n production | grep user-service
+```
+
+### Diagnostic Steps
+1. Check current connection count:
+   ```sql
+   SELECT count(*) FROM pg_stat_activity WHERE application_name='user-service';
+   ```
+2. Identify long-running queries:
+   ```sql
+   SELECT pid, query, state, query_start
+   FROM pg_stat_activity
+   WHERE application_name='user-service'
+   AND state != 'idle'
+   ORDER BY query_start;
+   ```
+3. Check for connection leaks in application logs
+
+### Remediation Actions
+- **Immediate**: Restart service (allowed for STANDARD tier)
+- **Short-term**: Increase connection pool size in config
+- **Long-term**: Fix connection leaks, optimize queries
+
+---
+
+## RB-003: Notification Worker OOM Issues
+**Service**: notification-worker
+**Service Tier**: STANDARD
+**Owner**: comms-team
+
+### Trigger Conditions
+- OOMKilled events in Kubernetes
+- CrashLoopBackOff status
+- Memory usage > 120Mi (nearing 128Mi limit)
+- Large batch processing backlog
+
+### Quick Fix (Auto-Remediation Allowed)
+```bash
+# Increase memory limit
+kubectl patch deployment notification-worker -n production \
+  -p '{"spec":{"template":{"spec":{"containers":[{"name":"notification-worker","resources":{"limits":{"memory":"256Mi"}}}]}}}}'
+
+# Clear stuck jobs from queue
+rabbitmqctl -n prod-rabbitmq purge_queue notifications
+```
+
+### Prevention
+- Set max batch size to 100 notifications
+- Enable streaming processing
+- Add memory monitoring alerts at 80%
+
+---
+
+## RB-004: Redis Cache Memory Management
+**Service**: redis-cache
+**Service Tier**: CRITICAL
+**Owner**: infra-team
+
+### Trigger Conditions
+- Memory usage > 90%
+- Eviction rate > 100/second
+- Cache miss rate > 20%
+
+### Diagnostic Steps
+```bash
+# Check memory usage
+redis-cli -h prod-cache-02 INFO memory
+
+# Check keys without TTL
+redis-cli -h prod-cache-02 --scan --pattern '*' | \
+  xargs -L1 redis-cli -h prod-cache-02 TTL | \
+  grep -c -- '-1'
+
+# Check eviction stats
+redis-cli -h prod-cache-02 INFO stats | grep evicted
+```
+
+### Remediation Actions (NEVER Auto-Remediate)
+1. Contact on-call engineer
+2. Analyze key distribution
+3. Selectively clear old keys:
+   ```bash
+   redis-cli -h prod-cache-02 --scan --pattern 'session:*' | \
+     xargs redis-cli -h prod-cache-02 DEL
+   ```
+4. Adjust eviction policy if needed
+5. Consider scaling up memory
+
+---
+
+## RB-005: Data Transform ETL Deadlocks
+**Service**: data-transform
+**Service Tier**: BATCH
+**Owner**: data-engineering
+
+### Trigger Conditions
+- CPU > 95% for 15+ minutes
+- Process stuck with no progress
+- Kafka partition reprocessing same offset
+- Infinite loop detected in logs
+
+### Quick Fix (Auto-Remediation ALLOWED)
+```bash
+# Kill stuck process immediately
+ps aux | grep data-transform | grep -v grep | awk '{print $2}' | xargs kill -9
+
+# Verify CPU returns to normal
+top -bn1 | grep data-transform
+
+# Restart batch job with fix
+systemctl restart data-transform
+```
+
+### Diagnostic Steps
+1. Identify stuck process:
+   ```bash
+   ps aux | grep data-transform | grep -v grep
+   top -p <PID>
+   ```
+2. Check what partition is stuck:
+   ```bash
+   tail -f /var/log/data-transform.log | grep "partition"
+   ```
+3. Check for malformed records causing infinite retry
+
+### Prevention
+- Add max retry limit (currently: none → change to 3)
+- Add input validation for malformed records
+- Add deadlock detection timeout (5 minutes max per record)
+- Add circuit breaker for problematic partitions
+
+### Remediation Decision Tree
+```
+IF CPU > 95% for 15+ min AND process_stuck:
+  → Kill process (PID from top output)
+  → Alert data-engineering team
+  → Restart with fixes
+
+IF CPU > 95% but process_making_progress:
+  → Monitor for 10 more minutes
+  → May be legitimate heavy processing
+
+IF CPU > 95% AND memory_leak_detected:
+  → Restart service immediately
+  → Investigate memory leak
+```

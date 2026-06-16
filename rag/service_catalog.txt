@@ -1,0 +1,103 @@
+# Service Catalog - Production Services
+
+## billing-api
+**Service Name**: billing-api
+**Type**: REST API
+**Service Tier**: CRITICAL (99.99% SLA)
+**Owner Team**: payments-team
+**Description**: Core billing and invoice processing API. Handles payment processing, subscription management, and invoice generation.
+**Host**: prod-web-07.us-east.internal
+**Port**: 8080
+**Dependencies**:
+- postgres-billing (database)
+- redis-cache (session storage)
+- stripe-gateway (payment processor)
+**Runbook ID**: RB-001
+**Auto-Remediation**: NEVER - Always requires ops approval
+**Monitoring**: 24/7 with 5-minute SLA for critical incidents
+**Known Issues**: Sensitive to database latency, CPU spikes during month-end processing
+
+## data-transform
+**Service Name**: data-transform
+**Type**: ETL Batch Job
+**Service Tier**: BATCH (95.0% SLA)
+**Owner Team**: data-engineering
+**Description**: ETL pipeline for data transformation. Processes kafka streams and writes to S3 data lake. Runs batch jobs for data aggregation and transformation.
+**Host**: prod-batch-01.us-east.internal
+**Port**: 9090
+**Dependencies**:
+- kafka-cluster (message queue)
+- s3-datalake (storage)
+**Runbook ID**: RB-005
+**Auto-Remediation**: ALLOWED - Can kill stuck processes automatically
+**Monitoring**: Business hours with 30-minute SLA
+**Known Issues**: Deadlocks on partition 7, memory leaks after 8+ hours, infinite loops on malformed data
+
+## user-service
+**Service Name**: user-service
+**Type**: REST API
+**Service Tier**: STANDARD (99.9% SLA)
+**Owner Team**: platform-team
+**Description**: User authentication and profile management service. Handles user sessions, permissions, and profile data.
+**Host**: prod-web-03.us-east.internal
+**Port**: 8081
+**Dependencies**:
+- postgres-users (database)
+- redis-sessions (session storage)
+**Runbook ID**: RB-002
+**Auto-Remediation**: CONDITIONAL - Can restart service, alert ops for kill actions
+**Monitoring**: 24/7 with 15-minute SLA
+**Known Issues**: Connection pool exhaustion under load, session timeout issues
+
+## notification-worker
+**Service Name**: notification-worker
+**Type**: Background Worker
+**Service Tier**: STANDARD (99.5% SLA)
+**Owner Team**: comms-team
+**Description**: Asynchronous notification processing worker. Sends emails, SMS, and push notifications via external services.
+**Host**: prod-web-03.us-east.internal
+**Port**: 8082
+**Dependencies**:
+- rabbitmq (message queue)
+- sendgrid-api (email service)
+**Runbook ID**: RB-003
+**Auto-Remediation**: CONDITIONAL - Can restart service automatically
+**Monitoring**: Business hours with 30-minute SLA
+**Known Issues**: OOM kills when processing large batches, sendgrid rate limiting
+
+## redis-cache
+**Service Name**: redis-cache
+**Type**: In-Memory Cache
+**Service Tier**: CRITICAL (99.99% SLA)
+**Owner Team**: infra-team
+**Description**: Primary caching layer for all production services. Stores sessions, API responses, and frequently accessed data.
+**Host**: prod-cache-02.us-east.internal
+**Port**: 6379
+**Dependencies**: None (leaf service)
+**Runbook ID**: RB-004
+**Auto-Remediation**: NEVER - Always requires ops approval
+**Monitoring**: 24/7 with 5-minute SLA
+**Known Issues**: Memory pressure at 92%+ usage, eviction policy tuning needed
+
+## Service Tier Policies
+
+### CRITICAL Tier
+- Never auto-remediate without human approval
+- 99.99% SLA target
+- 24/7 monitoring with 5-minute response SLA
+- Page on-call engineer immediately
+- Requires post-mortem for all incidents
+
+### STANDARD Tier
+- Auto-restart allowed with ops notification
+- 99.9% SLA target
+- 24/7 monitoring with 15-minute response SLA
+- Kill actions require approval
+- Incident review at weekly meeting
+
+### BATCH Tier
+- Full auto-remediation allowed
+- 95.0% SLA target
+- Business hours monitoring with 30-minute SLA
+- Can kill stuck processes automatically
+- No post-mortem required
